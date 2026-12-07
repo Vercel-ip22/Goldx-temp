@@ -9,7 +9,7 @@ GoldX is a local MVP foundation for a gold-backed digital asset platform. Users 
 
 ## Prerequisites
 
-- Node.js 20 or newer
+- Node.js 18 or newer
 - npm
 - PostgreSQL from `npm run db:embedded`, on `127.0.0.1:5432`
 
