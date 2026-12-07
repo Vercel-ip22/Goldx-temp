@@ -1,0 +1,512 @@
+// GoldX ledger schema.
+// One GLDX represents one gram of gold in this illustrative MVP.
+// Quantities and money use Decimal. Financial writes belong in a database transaction.
+// Ledger rows are append-only. Completed transactions are not deleted.
+// No payment, custody, identity, or market-data provider is connected.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+  OPERATOR
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum KycStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum KycVerificationMethod {
+  MANUAL_REVIEW
+  SIMULATED_DOCUMENT
+}
+
+enum BackingUnit {
+  GRAM
+}
+
+enum ReserveVerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  DISCREPANCY
+}
+
+enum AllocationStatus {
+  PENDING
+  ALLOCATED
+  RELEASED
+  CANCELLED
+}
+
+enum TransactionType {
+  PURCHASE
+  REDEMPTION
+  TRANSFER
+  MINT
+  BURN
+}
+
+enum TransactionStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REJECTED
+  CANCELLED
+}
+
+enum AssetType {
+  GLDX
+  GOLD_GRAM
+  USD
+}
+
+enum RedemptionMethod {
+  VAULT_PICKUP
+  INSURED_DELIVERY
+}
+
+enum RedemptionStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+enum NotificationType {
+  KYC_UPDATE
+  TRANSACTION_UPDATE
+  REDEMPTION_UPDATE
+  SYSTEM
+}
+
+/// Intended network for a future ERC-20. No chain is connected while integration is disabled.
+enum ChainNetwork {
+  ETHEREUM
+  POLYGON
+  SEPOLIA
+  AMOY
+}
+
+enum ChainAccountStatus {
+  UNVERIFIED
+  VERIFIED
+  REVOKED
+}
+
+enum ChainOperationKind {
+  MINT
+  BURN
+  TRANSFER
+}
+
+enum ChainOperationStatus {
+  PREPARED
+  SUBMITTED
+  CONFIRMING
+  CONFIRMED
+  FAILED
+  REORGED
+}
+
+enum PremiumPlan {
+  MONTHLY
+  SIX_MONTH
+  YEARLY
+}
+
+enum PremiumAsset {
+  ETH
+  POL
+  SOL
+  BTC
+}
+
+model User {
+  id           String     @id @default(cuid())
+  email        String     @unique
+  passwordHash String     @map("password_hash")
+  firstName    String     @map("first_name")
+  lastName     String     @map("last_name")
+  role         UserRole   @default(CUSTOMER)
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  kyc                Kyc?
+  wallet             Wallet?
+  allocations        GoldAllocation[]
+  transactions       Transaction[]
+  redemptionRequests RedemptionRequest[]
+  notifications      Notification[]
+  sessions           AuthSession[]
+  auditLogs          AuditLog[]          @relation("AuditActor")
+  kycReviews         Kyc[]               @relation("KycReviewer")
+  redemptionReviews  RedemptionRequest[] @relation("RedemptionReviewer")
+  chainAccounts      ChainAccount[]
+  chainOperations    ChainOperation[]
+  chainLinkNonces    ChainLinkNonce[]
+  premiumAccess      PremiumAccess?
+  premiumPayments    PremiumPayment[]
+  premiumQuotes      PremiumQuote[]
+
+  @@index([role, status])
+  @@map("users")
+}
+
+model AuthSession {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jti       String    @unique
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("auth_sessions")
+}
+
+model Kyc {
+  id                 String                @id @default(cuid())
+  userId             String                @unique @map("user_id")
+  user               User                  @relation(fields: [userId], references: [id], onDelete: Restrict)
+  status             KycStatus             @default(NOT_SUBMITTED)
+  verificationMethod KycVerificationMethod @default(MANUAL_REVIEW) @map("verification_method")
+  reviewedBy         String?               @map("reviewed_by")
+  reviewer           User?                 @relation("KycReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  reviewedAt         DateTime?             @map("reviewed_at")
+  rejectionReason    String?               @map("rejection_reason")
+  submittedAt        DateTime?             @map("submitted_at")
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("kyc")
+}
+
+model Wallet {
+  id          String   @id @default(cuid())
+  userId      String   @unique @map("user_id")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  address        String   @unique
+  goldBalance    Decimal  @default(0) @map("gold_balance") @db.Decimal(36, 18)
+  paymentBalance Decimal  @default(0) @map("payment_balance") @db.Decimal(20, 2)
+  currency       String   @default("USD") @db.VarChar(3)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  ledgerEntries LedgerEntry[]
+
+  @@index([currency])
+  @@map("wallets")
+}
+
+/// Illustrative token definition. One GLDX equals one gram of gold.
+model Token {
+  id          String      @id @default(cuid())
+  symbol      String      @unique @default("GLDX")
+  name        String      @default("GoldX Gold Token")
+  decimals    Int         @default(18)
+  backingUnit BackingUnit @default(GRAM) @map("backing_unit")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  @@map("tokens")
+}
+
+/// Manually stored USD price per gram. Rows are historical quotes, not a live market feed.
+model GoldPrice {
+  id           String   @id @default(cuid())
+  pricePerGram Decimal  @map("price_per_gram") @db.Decimal(20, 8)
+  currency     String   @default("USD") @db.VarChar(3)
+  source       String   @default("manual")
+  effectiveAt  DateTime @map("effective_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([currency, effectiveAt])
+  @@map("gold_prices")
+}
+
+model GoldReserve {
+  id                 String                    @id @default(cuid())
+  custodianName      String                    @map("custodian_name")
+  vaultReference     String                    @unique @map("vault_reference")
+  totalGoldGrams     Decimal                   @map("total_gold_grams") @db.Decimal(36, 18)
+  allocatedGoldGrams Decimal                   @map("allocated_gold_grams") @db.Decimal(36, 18)
+  availableGoldGrams Decimal                   @map("available_gold_grams") @db.Decimal(36, 18)
+  verificationStatus ReserveVerificationStatus @default(UNVERIFIED) @map("verification_status")
+  lastVerifiedAt     DateTime?                 @map("last_verified_at")
+  createdAt          DateTime                  @default(now()) @map("created_at")
+  updatedAt          DateTime                  @updatedAt @map("updated_at")
+
+  @@index([verificationStatus])
+  @@map("gold_reserves")
+}
+
+model GoldAllocation {
+  id             String           @id @default(cuid())
+  userId         String           @map("user_id")
+  user           User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  transactionId  String           @map("transaction_id")
+  transaction    Transaction      @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  allocatedGrams Decimal          @map("allocated_grams") @db.Decimal(36, 18)
+  status         AllocationStatus @default(PENDING)
+  createdAt      DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([transactionId])
+  @@index([status])
+  @@map("gold_allocations")
+}
+
+model Transaction {
+  id               String            @id @default(cuid())
+  userId           String            @map("user_id")
+  user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  type             TransactionType
+  status           TransactionStatus @default(PENDING)
+  quantityGrams    Decimal           @map("quantity_grams") @db.Decimal(36, 18)
+  goldPricePerGram Decimal           @map("gold_price_per_gram") @db.Decimal(20, 8)
+  amount           Decimal           @db.Decimal(20, 2)
+  currency         String            @default("USD") @db.VarChar(3)
+  fee              Decimal           @default(0) @db.Decimal(20, 2)
+  idempotencyKey   String            @unique @map("idempotency_key")
+  reference        String            @unique
+  createdAt        DateTime          @default(now()) @map("created_at")
+  updatedAt        DateTime          @updatedAt @map("updated_at")
+
+  allocations     GoldAllocation[]
+  ledgerEntries   LedgerEntry[]
+  chainOperations ChainOperation[]
+
+  @@index([userId, createdAt])
+  @@index([type, status])
+  @@map("transactions")
+}
+
+/// Append-only. A credit increases the wallet holding. A debit decreases it.
+/// Wallet.goldBalance is credits minus debits for that account.
+model LedgerEntry {
+  id            String      @id @default(cuid())
+  transactionId String      @map("transaction_id")
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  accountId     String      @map("account_id")
+  account       Wallet      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  debitAmount   Decimal     @map("debit_amount") @db.Decimal(36, 18)
+  creditAmount  Decimal     @map("credit_amount") @db.Decimal(36, 18)
+  assetType     AssetType   @map("asset_type")
+  description   String
+  createdAt     DateTime    @default(now()) @map("created_at")
+
+  @@index([transactionId])
+  @@index([accountId, createdAt])
+  @@map("ledger_entries")
+}
+
+model RedemptionRequest {
+  id               String           @id @default(cuid())
+  userId           String           @map("user_id")
+  user             User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  quantityGrams    Decimal          @map("quantity_grams") @db.Decimal(36, 18)
+  redemptionMethod RedemptionMethod @map("redemption_method")
+  status           RedemptionStatus @default(REQUESTED)
+  fee              Decimal          @default(0) @db.Decimal(20, 2)
+  reference        String           @unique
+  reviewedBy       String?          @map("reviewed_by")
+  reviewer         User?            @relation("RedemptionReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
+  reviewedAt       DateTime?        @map("reviewed_at")
+  reviewNote       String?          @map("review_note") @db.VarChar(500)
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt])
+  @@index([status])
+  @@map("redemption_requests")
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  actorId        String   @map("actor_id")
+  actor          User     @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  action         String
+  entityType     String   @map("entity_type")
+  entityId       String   @map("entity_id")
+  previousValues Json?    @map("previous_values")
+  newValues      Json?    @map("new_values")
+  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  @@index([actorId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String           @map("user_id")
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      NotificationType
+  title     String
+  body      String
+  readAt    DateTime?        @map("read_at")
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+/// A declared external address. UNVERIFIED means the person typed it; it is not a connected wallet.
+model ChainAccount {
+  id         String             @id @default(cuid())
+  userId     String             @map("user_id")
+  user       User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  network    ChainNetwork
+  address    String             @db.VarChar(42)
+  status     ChainAccountStatus @default(UNVERIFIED)
+  verifiedAt DateTime?          @map("verified_at")
+  createdAt  DateTime           @default(now()) @map("created_at")
+  updatedAt  DateTime           @updatedAt @map("updated_at")
+
+  @@unique([network, address])
+  @@index([userId, network])
+  @@index([status])
+  @@map("chain_accounts")
+}
+
+/// One-time proof that a browser wallet controls an address. It is not a transaction.
+model ChainLinkNonce {
+  id        String       @id @default(cuid())
+  userId    String       @map("user_id")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  network   ChainNetwork
+  address   String       @db.VarChar(42)
+  nonce     String       @unique
+  message   String
+  expiresAt DateTime     @map("expires_at")
+  usedAt    DateTime?    @map("used_at")
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("chain_link_nonces")
+}
+
+/// Future on-chain mint, burn, or transfer. Rows are created only after a chain adapter broadcasts.
+model ChainOperation {
+  id                  String               @id @default(cuid())
+  userId              String               @map("user_id")
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  network             ChainNetwork
+  kind                ChainOperationKind
+  status              ChainOperationStatus
+  quantityGrams       Decimal              @map("quantity_grams") @db.Decimal(36, 18)
+  fromAddress         String?              @map("from_address") @db.VarChar(42)
+  toAddress           String?              @map("to_address") @db.VarChar(42)
+  idempotencyKey      String               @unique @map("idempotency_key")
+  ledgerTransactionId String?              @unique @map("ledger_transaction_id")
+  ledgerTransaction   Transaction?         @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  txHash              String?              @unique @map("tx_hash") @db.VarChar(66)
+  blockNumber         BigInt?              @map("block_number")
+  logIndex            Int?                 @map("log_index")
+  failureReason       String?              @map("failure_reason") @db.VarChar(500)
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+
+  @@index([userId, createdAt])
+  @@index([network, status])
+  @@map("chain_operations")
+}
+
+/// Current premium period. A later payment extends expiresAt. The server does not sign or broadcast the transfer.
+model PremiumAccess {
+  id          String        @id @default(cuid())
+  userId      String        @unique @map("user_id")
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset       PremiumAsset
+  network     ChainNetwork?
+  plan        PremiumPlan
+  payer       String        @db.VarChar(128)
+  treasury    String        @db.VarChar(128)
+  usdAmount   Decimal       @map("usd_amount") @db.Decimal(20, 2)
+  minorUnits  String        @map("minor_units") @db.VarChar(78)
+  txHash      String        @unique @map("tx_hash") @db.VarChar(128)
+  blockNumber BigInt        @map("block_number")
+  paidAt      DateTime      @map("paid_at")
+  expiresAt   DateTime      @map("expires_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  @@map("premium_access")
+}
+
+/// Append-only record of each confirmed premium transfer. Completed rows are not deleted.
+model PremiumPayment {
+  id          String        @id @default(cuid())
+  userId      String        @map("user_id")
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  asset       PremiumAsset
+  network     ChainNetwork?
+  plan        PremiumPlan
+  payer       String        @db.VarChar(128)
+  treasury    String        @db.VarChar(128)
+  usdAmount   Decimal       @map("usd_amount") @db.Decimal(20, 2)
+  minorUnits  String        @map("minor_units") @db.VarChar(78)
+  txHash      String        @unique @map("tx_hash") @db.VarChar(128)
+  blockNumber BigInt        @map("block_number")
+  startsAt    DateTime      @map("starts_at")
+  expiresAt   DateTime      @map("expires_at")
+  paidAt      DateTime      @map("paid_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  @@index([userId, paidAt])
+  @@map("premium_payments")
+}
+
+/// Locked crypto amount for one USD premium price. Unused quotes expire.
+model PremiumQuote {
+  id         String       @id @default(cuid())
+  userId     String       @map("user_id")
+  user       User         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  plan       PremiumPlan
+  asset      PremiumAsset
+  usdAmount  Decimal      @map("usd_amount") @db.Decimal(20, 2)
+  minorUnits String       @map("minor_units") @db.VarChar(78)
+  rateUsd    String       @map("rate_usd") @db.VarChar(40)
+  expiresAt  DateTime     @map("expires_at")
+  usedAt     DateTime?    @map("used_at")
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  @@index([userId, createdAt])
+  @@map("premium_quotes")
+}
+
+/// Indexer checkpoint. The disabled gateway does not advance this cursor.
+model ChainEventCursor {
+  id              String       @id @default(cuid())
+  network         ChainNetwork
+  contractAddress String       @map("contract_address") @db.VarChar(42)
+  lastBlock       BigInt       @default(0) @map("last_block")
+  lastLogIndex    Int          @default(-1) @map("last_log_index")
+  updatedAt       DateTime     @updatedAt @map("updated_at")
+
+  @@unique([network, contractAddress])
+  @@map("chain_event_cursors")
+}

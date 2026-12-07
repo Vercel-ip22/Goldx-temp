@@ -1,0 +1,50 @@
+{
+  "name": "@goldx/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "db:generate": "prisma generate",
+    "db:migrate": "dotenv -e ../.env -- prisma migrate deploy",
+    "db:migrate:dev": "dotenv -e ../.env -- prisma migrate dev",
+    "db:studio": "dotenv -e ../.env -- prisma studio",
+    "db:seed": "dotenv -e ../.env -- prisma db seed",
+    "db:validate": "dotenv -e ../.env -- prisma validate",
+    "test": "tsx --test src/modules/gold/gold.domain.test.ts src/modules/premium/premium.domain.test.ts src/modules/redemption/redemption.domain.test.ts src/modules/admin/admin.domain.test.ts src/modules/blockchain/blockchain.domain.test.ts src/test/integration.test.ts",
+    "db:embedded": "tsx scripts/embedded-postgres.ts",
+    "postinstall": "prisma generate"
+  },
+  "prisma": {
+    "seed": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3",
+    "bcrypt": "^5.1.1",
+    "cors": "^2.8.6",
+    "dotenv": "^16.6.1",
+    "ethers": "^6.17.0",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "swagger-ui-express": "^5.0.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/bcrypt": "^6.0.0",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^4.17.25",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.11",
+    "@types/swagger-ui-express": "^4.1.8",
+    "dotenv-cli": "^11.1.0",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "prisma": "^6.19.3",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
