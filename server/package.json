@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "dotenv -e ../.env -- prisma migrate deploy && dotenv -e ../.env -- prisma db seed",
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
@@ -22,7 +23,7 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^16.6.1",
     "ethers": "^6.17.0",

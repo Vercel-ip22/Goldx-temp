@@ -19,15 +19,13 @@ From the repository root:
 ```bash
 cp .env.example .env
 npm install
-npm run db:migrate
-npm run db:seed
 npm run dev
 ```
 
 - Client: http://localhost:5173
 - API health: http://localhost:4000/api/health
 
-`npm run dev` starts the API and the Vite client together. Use `npm run dev:server` or `npm run dev:client` to start one side.
+`npm run dev` applies migrations, loads the development rows, then starts the API and the Vite client together. Use `npm run dev:server` or `npm run dev:client` to start one side. The server command also sets up the database.
 
 The health check returns `200` when SQLite answers and `503` when the API is up but the database is not. `?verbose=true` adds uptime, Node version, and the environment name. Any other `verbose` value is rejected by request validation.
 
@@ -35,7 +33,7 @@ The health check returns `200` when SQLite answers and `503` when the API is up 
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | API and client |
+| `npm run dev` | Migrate, seed, then start the API and client |
 | `npm run build` | Compile the server and build the client |
 | `npm run typecheck` | Type-check both applications |
 | `npm run db:migrate` | Apply committed Prisma migrations |
@@ -83,7 +81,7 @@ The customer app talks to the API with the bearer token from sign-in. Purchases 
 
 ## Database
 
-`npm run db:migrate` applies `server/prisma/migrations`. Then `npm run db:seed` loads local development rows.
+`npm run dev` applies `server/prisma/migrations` and loads the local development rows before the API listens. `npm run db:migrate` and `npm run db:seed` do those steps on their own.
 
 The schema uses `Decimal` for gold quantities and money. SQLite stores those values as exact text. Ledger rows are append-only, and a database trigger rejects deletes and edits of completed transactions. Financial application code should use `runInTransaction` in `server/src/lib/unitOfWork.ts`.
 
