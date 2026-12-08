@@ -1,6 +1,6 @@
 # Migration from the internal GLDX ledger to a smart contract
 
-GoldX currently records GLDX in PostgreSQL. One internal GLDX is one gram. That balance is not an Ethereum or Polygon token. This document is the plan for a later ERC-20. It does not authorize deployment, and this repository does not contain a signer, an RPC client, or a contract artifact.
+GoldX currently records GLDX in SQLite. One internal GLDX is one gram. That balance is not an Ethereum or Polygon token. This document is the plan for a later ERC-20. It does not authorize deployment, and this repository does not contain a signer, an RPC client, or a contract artifact.
 
 ## Current boundary
 

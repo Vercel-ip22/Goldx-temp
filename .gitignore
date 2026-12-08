@@ -13,3 +13,6 @@ coverage/
 
 server/.pg-data/
 server/.pg-test/
+server/.sqlite-test/
+server/prisma/*.db
+server/prisma/*.db-*

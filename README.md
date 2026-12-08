@@ -5,13 +5,12 @@ GoldX is a local MVP foundation for a gold-backed digital asset platform. Users 
 ## Stack
 
 - **Client:** React, TypeScript, Vite, Tailwind CSS, shadcn/ui, Lucide, Recharts, React Router, TanStack Query, React Hook Form
-- **Server:** Node.js, Express, TypeScript, Prisma, PostgreSQL, JWT, bcrypt, Zod
+- **Server:** Node.js, Express, TypeScript, Prisma, SQLite, JWT, bcrypt, Zod
 
 ## Prerequisites
 
 - Node.js 18 or newer
 - npm
-- PostgreSQL from `npm run db:embedded`, on `127.0.0.1:5432`
 
 ## Run locally
 
@@ -20,12 +19,6 @@ From the repository root:
 ```bash
 cp .env.example .env
 npm install
-npm run db:embedded
-```
-
-Leave that database process running, then in another terminal:
-
-```bash
 npm run db:migrate
 npm run db:seed
 npm run dev
@@ -36,7 +29,7 @@ npm run dev
 
 `npm run dev` starts the API and the Vite client together. Use `npm run dev:server` or `npm run dev:client` to start one side.
 
-The health check returns `200` when PostgreSQL answers and `503` when the API is up but the database is not. `?verbose=true` adds uptime, Node version, and the environment name. Any other `verbose` value is rejected by request validation.
+The health check returns `200` when SQLite answers and `503` when the API is up but the database is not. `?verbose=true` adds uptime, Node version, and the environment name. Any other `verbose` value is rejected by request validation.
 
 ## Scripts
 
@@ -45,7 +38,6 @@ The health check returns `200` when PostgreSQL answers and `503` when the API is
 | `npm run dev` | API and client |
 | `npm run build` | Compile the server and build the client |
 | `npm run typecheck` | Type-check both applications |
-| `npm run db:embedded` | Start PostgreSQL on port 5432 |
 | `npm run db:migrate` | Apply committed Prisma migrations |
 | `npm run db:migrate:dev` | Create a new migration during development |
 | `npm run db:seed` | Load development users, reserve, price, and one balanced purchase |
@@ -59,14 +51,14 @@ Copy `.env.example` to `.env` at the repository root. The API and Prisma CLI bot
 | Variable | Role |
 | --- | --- |
 | `PORT` | API port, default `4000` |
-| `DATABASE_URL` | PostgreSQL connection string |
+| `DATABASE_URL` | SQLite file URL. `file:./dev.db` is resolved from `server/prisma` |
 | `JWT_SECRET` | Signing secret for access tokens. Minimum 16 characters |
 | `JWT_EXPIRES_IN` | Access-token lifetime, default `7d` |
 | `BCRYPT_SALT_ROUNDS` | Password hash cost, default `12` |
 | `CLIENT_ORIGIN` | Browser origin allowed by CORS |
 | `VITE_API_URL` | API origin used by the client |
 
-The local database user, password, and database name are `goldx`. The port is `5432`. These values are for local development.
+`file:./dev.db` creates `server/prisma/dev.db`. That file is local development data.
 
 ## Layout
 
@@ -93,7 +85,7 @@ The customer app talks to the API with the bearer token from sign-in. Purchases 
 
 `npm run db:migrate` applies `server/prisma/migrations`. Then `npm run db:seed` loads local development rows.
 
-The schema uses `Decimal` for gold quantities and money. Ledger rows are append-only, and a database trigger rejects deletes and edits of completed transactions. Financial application code should use `runInTransaction` in `server/src/lib/unitOfWork.ts`.
+The schema uses `Decimal` for gold quantities and money. SQLite stores those values as exact text. Ledger rows are append-only, and a database trigger rejects deletes and edits of completed transactions. Financial application code should use `runInTransaction` in `server/src/lib/unitOfWork.ts`.
 
 One `GLDX` represents one gram of gold. Wallet balance is ledger credits minus ledger debits. The seeded issuance wallet is negative by the 10 grams credited to the customer. The development reserve is marked verified so the local purchase API can allocate it, and the customer wallet starts with a simulated payment balance of 10000.00 USD. Neither the reserve flag nor the payment balance represents a live vault audit or a bank account.
 
@@ -113,13 +105,13 @@ Interactive docs: http://localhost:4000/api/docs
 
 OpenAPI document: http://localhost:4000/api/openapi.json
 
-`npm test` runs the decimal business-rule checks and a PostgreSQL integration test. The integration test starts its own database, applies the migrations, and exercises registration, login, authorization, simulated KYC review, purchase, reserve allocation, idempotency, insufficient reserve and payment, redemption, token burning, reserve release, audit logs, rate limiting, and the development seed. It does not use the database on port 5432. Money and gram math uses Prisma `Decimal`. Purchases and redemptions commit inside `runInTransaction`. Send `Idempotency-Key` on `POST /api/gold/purchase`. The development gold price is the mock provider unless `GOLD_PRICE_PROVIDER=manual`.
+`npm test` runs the decimal business-rule checks and a SQLite integration test. The integration test creates its own database files, applies the migrations, and exercises registration, login, authorization, simulated KYC review, purchase, reserve allocation, idempotency, insufficient reserve and payment, redemption, token burning, reserve release, audit logs, rate limiting, and the development seed. It does not open `server/prisma/dev.db`. Money and gram math uses Prisma `Decimal`. Purchases and redemptions commit inside `runInTransaction`. Send `Idempotency-Key` on `POST /api/gold/purchase`. The development gold price is the mock provider unless `GOLD_PRICE_PROVIDER=manual`.
 
 Customer routes require a bearer token and the `CUSTOMER` role for purchases, redemptions, and KYC submission. Admin and operator routes are under `/api/admin`. The administration desk is at http://localhost:5173/admin. Administrators can register reserves. Operators can review them, along with KYC and redemptions. Customers receive 403 on `/api/admin`. Reserve registration is rejected for operators as well.
 
 ## What is functional
 
-Against a migrated PostgreSQL database, these behaviors are enforced by the API, not only by the React screens:
+Against a migrated SQLite database, these behaviors are enforced by the API, not only by the React screens:
 
 - Registration, bcrypt password checks, and JWT sessions stored in `auth_sessions`. Logout revokes the session. Protected routes read the role from that database session.
 - Simulated KYC status changes, including administrator approval and rejection. A customer cannot review their own record.

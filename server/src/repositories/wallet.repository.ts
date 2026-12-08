@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import type { Db } from "../common/money.js";
+import { lockWallet } from "../lib/rowLock.js";
 
 export const walletRepository = {
   findByUserId(userId: string, db: Db = prisma) {
@@ -25,7 +26,7 @@ export const walletRepository = {
   },
 
   lock(id: string, db: Db) {
-    return db.$queryRaw`SELECT id FROM wallets WHERE id = ${id} FOR UPDATE`;
+    return lockWallet(id, db);
   },
 
   sumCustomerBalances(issuanceAddress: string) {

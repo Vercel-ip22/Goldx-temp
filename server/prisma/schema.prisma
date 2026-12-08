@@ -1,6 +1,7 @@
 // GoldX ledger schema.
 // One GLDX represents one gram of gold in this illustrative MVP.
-// Quantities and money use Decimal. Financial writes belong in a database transaction.
+// Quantities and money use Decimal. The SQLite migration stores them as exact text.
+// Financial writes belong in a database transaction.
 // Ledger rows are append-only. Completed transactions are not deleted.
 // No payment, custody, identity, or market-data provider is connected.
 
@@ -9,7 +10,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
 }
 
@@ -208,9 +209,9 @@ model Wallet {
   userId      String   @unique @map("user_id")
   user        User     @relation(fields: [userId], references: [id], onDelete: Restrict)
   address        String   @unique
-  goldBalance    Decimal  @default(0) @map("gold_balance") @db.Decimal(36, 18)
-  paymentBalance Decimal  @default(0) @map("payment_balance") @db.Decimal(20, 2)
-  currency       String   @default("USD") @db.VarChar(3)
+  goldBalance    Decimal  @default(0) @map("gold_balance")
+  paymentBalance Decimal  @default(0) @map("payment_balance")
+  currency       String   @default("USD")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -236,8 +237,8 @@ model Token {
 /// Manually stored USD price per gram. Rows are historical quotes, not a live market feed.
 model GoldPrice {
   id           String   @id @default(cuid())
-  pricePerGram Decimal  @map("price_per_gram") @db.Decimal(20, 8)
-  currency     String   @default("USD") @db.VarChar(3)
+  pricePerGram Decimal  @map("price_per_gram")
+  currency     String   @default("USD")
   source       String   @default("manual")
   effectiveAt  DateTime @map("effective_at")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -250,9 +251,9 @@ model GoldReserve {
   id                 String                    @id @default(cuid())
   custodianName      String                    @map("custodian_name")
   vaultReference     String                    @unique @map("vault_reference")
-  totalGoldGrams     Decimal                   @map("total_gold_grams") @db.Decimal(36, 18)
-  allocatedGoldGrams Decimal                   @map("allocated_gold_grams") @db.Decimal(36, 18)
-  availableGoldGrams Decimal                   @map("available_gold_grams") @db.Decimal(36, 18)
+  totalGoldGrams     Decimal                   @map("total_gold_grams")
+  allocatedGoldGrams Decimal                   @map("allocated_gold_grams")
+  availableGoldGrams Decimal                   @map("available_gold_grams")
   verificationStatus ReserveVerificationStatus @default(UNVERIFIED) @map("verification_status")
   lastVerifiedAt     DateTime?                 @map("last_verified_at")
   createdAt          DateTime                  @default(now()) @map("created_at")
@@ -268,7 +269,7 @@ model GoldAllocation {
   user           User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   transactionId  String           @map("transaction_id")
   transaction    Transaction      @relation(fields: [transactionId], references: [id], onDelete: Restrict)
-  allocatedGrams Decimal          @map("allocated_grams") @db.Decimal(36, 18)
+  allocatedGrams Decimal          @map("allocated_grams")
   status         AllocationStatus @default(PENDING)
   createdAt      DateTime         @default(now()) @map("created_at")
 
@@ -284,11 +285,11 @@ model Transaction {
   user             User              @relation(fields: [userId], references: [id], onDelete: Restrict)
   type             TransactionType
   status           TransactionStatus @default(PENDING)
-  quantityGrams    Decimal           @map("quantity_grams") @db.Decimal(36, 18)
-  goldPricePerGram Decimal           @map("gold_price_per_gram") @db.Decimal(20, 8)
-  amount           Decimal           @db.Decimal(20, 2)
-  currency         String            @default("USD") @db.VarChar(3)
-  fee              Decimal           @default(0) @db.Decimal(20, 2)
+  quantityGrams    Decimal           @map("quantity_grams")
+  goldPricePerGram Decimal           @map("gold_price_per_gram")
+  amount           Decimal          
+  currency         String            @default("USD")
+  fee              Decimal           @default(0)
   idempotencyKey   String            @unique @map("idempotency_key")
   reference        String            @unique
   createdAt        DateTime          @default(now()) @map("created_at")
@@ -311,8 +312,8 @@ model LedgerEntry {
   transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
   accountId     String      @map("account_id")
   account       Wallet      @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  debitAmount   Decimal     @map("debit_amount") @db.Decimal(36, 18)
-  creditAmount  Decimal     @map("credit_amount") @db.Decimal(36, 18)
+  debitAmount   Decimal     @map("debit_amount")
+  creditAmount  Decimal     @map("credit_amount")
   assetType     AssetType   @map("asset_type")
   description   String
   createdAt     DateTime    @default(now()) @map("created_at")
@@ -326,15 +327,15 @@ model RedemptionRequest {
   id               String           @id @default(cuid())
   userId           String           @map("user_id")
   user             User             @relation(fields: [userId], references: [id], onDelete: Restrict)
-  quantityGrams    Decimal          @map("quantity_grams") @db.Decimal(36, 18)
+  quantityGrams    Decimal          @map("quantity_grams")
   redemptionMethod RedemptionMethod @map("redemption_method")
   status           RedemptionStatus @default(REQUESTED)
-  fee              Decimal          @default(0) @db.Decimal(20, 2)
+  fee              Decimal          @default(0)
   reference        String           @unique
   reviewedBy       String?          @map("reviewed_by")
   reviewer         User?            @relation("RedemptionReviewer", fields: [reviewedBy], references: [id], onDelete: Restrict)
   reviewedAt       DateTime?        @map("reviewed_at")
-  reviewNote       String?          @map("review_note") @db.VarChar(500)
+  reviewNote       String?          @map("review_note")
   createdAt        DateTime         @default(now()) @map("created_at")
   updatedAt        DateTime         @updatedAt @map("updated_at")
 
@@ -352,7 +353,7 @@ model AuditLog {
   entityId       String   @map("entity_id")
   previousValues Json?    @map("previous_values")
   newValues      Json?    @map("new_values")
-  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  ipAddress      String?  @map("ip_address")
   createdAt      DateTime @default(now()) @map("created_at")
 
   @@index([actorId, createdAt])
@@ -381,7 +382,7 @@ model ChainAccount {
   userId     String             @map("user_id")
   user       User               @relation(fields: [userId], references: [id], onDelete: Restrict)
   network    ChainNetwork
-  address    String             @db.VarChar(42)
+  address    String            
   status     ChainAccountStatus @default(UNVERIFIED)
   verifiedAt DateTime?          @map("verified_at")
   createdAt  DateTime           @default(now()) @map("created_at")
@@ -399,7 +400,7 @@ model ChainLinkNonce {
   userId    String       @map("user_id")
   user      User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   network   ChainNetwork
-  address   String       @db.VarChar(42)
+  address   String      
   nonce     String       @unique
   message   String
   expiresAt DateTime     @map("expires_at")
@@ -418,16 +419,16 @@ model ChainOperation {
   network             ChainNetwork
   kind                ChainOperationKind
   status              ChainOperationStatus
-  quantityGrams       Decimal              @map("quantity_grams") @db.Decimal(36, 18)
-  fromAddress         String?              @map("from_address") @db.VarChar(42)
-  toAddress           String?              @map("to_address") @db.VarChar(42)
+  quantityGrams       Decimal              @map("quantity_grams")
+  fromAddress         String?              @map("from_address")
+  toAddress           String?              @map("to_address")
   idempotencyKey      String               @unique @map("idempotency_key")
   ledgerTransactionId String?              @unique @map("ledger_transaction_id")
   ledgerTransaction   Transaction?         @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
-  txHash              String?              @unique @map("tx_hash") @db.VarChar(66)
+  txHash              String?              @unique @map("tx_hash")
   blockNumber         BigInt?              @map("block_number")
   logIndex            Int?                 @map("log_index")
-  failureReason       String?              @map("failure_reason") @db.VarChar(500)
+  failureReason       String?              @map("failure_reason")
   createdAt           DateTime             @default(now()) @map("created_at")
   updatedAt           DateTime             @updatedAt @map("updated_at")
 
@@ -444,11 +445,11 @@ model PremiumAccess {
   asset       PremiumAsset
   network     ChainNetwork?
   plan        PremiumPlan
-  payer       String        @db.VarChar(128)
-  treasury    String        @db.VarChar(128)
-  usdAmount   Decimal       @map("usd_amount") @db.Decimal(20, 2)
-  minorUnits  String        @map("minor_units") @db.VarChar(78)
-  txHash      String        @unique @map("tx_hash") @db.VarChar(128)
+  payer       String       
+  treasury    String       
+  usdAmount   Decimal       @map("usd_amount")
+  minorUnits  String        @map("minor_units")
+  txHash      String        @unique @map("tx_hash")
   blockNumber BigInt        @map("block_number")
   paidAt      DateTime      @map("paid_at")
   expiresAt   DateTime      @map("expires_at")
@@ -465,11 +466,11 @@ model PremiumPayment {
   asset       PremiumAsset
   network     ChainNetwork?
   plan        PremiumPlan
-  payer       String        @db.VarChar(128)
-  treasury    String        @db.VarChar(128)
-  usdAmount   Decimal       @map("usd_amount") @db.Decimal(20, 2)
-  minorUnits  String        @map("minor_units") @db.VarChar(78)
-  txHash      String        @unique @map("tx_hash") @db.VarChar(128)
+  payer       String       
+  treasury    String       
+  usdAmount   Decimal       @map("usd_amount")
+  minorUnits  String        @map("minor_units")
+  txHash      String        @unique @map("tx_hash")
   blockNumber BigInt        @map("block_number")
   startsAt    DateTime      @map("starts_at")
   expiresAt   DateTime      @map("expires_at")
@@ -487,9 +488,9 @@ model PremiumQuote {
   user       User         @relation(fields: [userId], references: [id], onDelete: Restrict)
   plan       PremiumPlan
   asset      PremiumAsset
-  usdAmount  Decimal      @map("usd_amount") @db.Decimal(20, 2)
-  minorUnits String       @map("minor_units") @db.VarChar(78)
-  rateUsd    String       @map("rate_usd") @db.VarChar(40)
+  usdAmount  Decimal      @map("usd_amount")
+  minorUnits String       @map("minor_units")
+  rateUsd    String       @map("rate_usd")
   expiresAt  DateTime     @map("expires_at")
   usedAt     DateTime?    @map("used_at")
   createdAt  DateTime     @default(now()) @map("created_at")
@@ -502,7 +503,7 @@ model PremiumQuote {
 model ChainEventCursor {
   id              String       @id @default(cuid())
   network         ChainNetwork
-  contractAddress String       @map("contract_address") @db.VarChar(42)
+  contractAddress String       @map("contract_address")
   lastBlock       BigInt       @default(0) @map("last_block")
   lastLogIndex    Int          @default(-1) @map("last_log_index")
   updatedAt       DateTime     @updatedAt @map("updated_at")

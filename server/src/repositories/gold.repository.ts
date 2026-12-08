@@ -1,6 +1,7 @@
 import type { AllocationStatus, Prisma, ReserveVerificationStatus } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
 import type { Db } from "../common/money.js";
+import { lockGoldReserve } from "../lib/rowLock.js";
 
 export const goldRepository = {
   listPrices(limit: number) {
@@ -35,7 +36,7 @@ export const goldRepository = {
   },
 
   lockReserve(id: string, db: Db) {
-    return db.$queryRaw`SELECT id FROM gold_reserves WHERE id = ${id} FOR UPDATE`;
+    return lockGoldReserve(id, db);
   },
 
   allocate(id: string, quantity: Prisma.Decimal, db: Db) {

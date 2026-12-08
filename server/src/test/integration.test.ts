@@ -2,22 +2,19 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import type { Server } from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import bcrypt from "bcrypt";
-import EmbeddedPostgres from "embedded-postgres";
 import { Wallet } from "ethers";
 import jwt from "jsonwebtoken";
 
 const serverDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const repoDir = path.resolve(serverDir, "..");
-const databaseDir = path.join(serverDir, ".pg-test");
-const port = 54329;
-const appDatabase = "goldx_itest";
-const seedDatabase = "goldx_seed";
-const appDatabaseUrl = `postgresql://goldx:goldx@127.0.0.1:${port}/${appDatabase}?schema=public`;
-const seedDatabaseUrl = `postgresql://goldx:goldx@127.0.0.1:${port}/${seedDatabase}?schema=public`;
+const databaseDir = path.join(os.tmpdir(), "goldx-sqlite-test");
+const appDatabaseUrl = `file:${path.join(databaseDir, "app.db")}`;
+const seedDatabaseUrl = `file:${path.join(databaseDir, "seed.db")}`;
 
 process.env.NODE_ENV = "test";
 process.env.DATABASE_URL = appDatabaseUrl;
@@ -38,7 +35,6 @@ type ApiResult = {
   headers: Headers;
 };
 
-let postgres: EmbeddedPostgres;
 let httpServer: Server;
 let baseUrl = "";
 let prisma: import("@prisma/client").PrismaClient;
@@ -111,20 +107,7 @@ function errorCode(result: ApiResult) {
 describe("system integration", { concurrency: false }, () => {
   before(async () => {
     await fs.rm(databaseDir, { recursive: true, force: true });
-    postgres = new EmbeddedPostgres({
-      databaseDir,
-      user: "goldx",
-      password: "goldx",
-      port,
-      persistent: false,
-      autoRehydrateSymlinks: true,
-      onLog: () => undefined,
-      onError: () => undefined,
-    });
-    await postgres.initialise();
-    await postgres.start();
-    await postgres.createDatabase(appDatabase);
-    await postgres.createDatabase(seedDatabase);
+    await fs.mkdir(databaseDir, { recursive: true });
     await run(prismaBin(), ["migrate", "deploy"], { ...process.env, DATABASE_URL: appDatabaseUrl });
     await run(prismaBin(), ["migrate", "deploy"], { ...process.env, DATABASE_URL: seedDatabaseUrl });
 
@@ -217,9 +200,7 @@ describe("system integration", { concurrency: false }, () => {
       await prisma.$disconnect();
     }
 
-    if (postgres) {
-      await postgres.stop();
-    }
+    await fs.rm(databaseDir, { recursive: true, force: true });
   });
 
   test("registers and signs in a customer without returning the password hash", async () => {

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import type { RedemptionMethod } from "@prisma/client";
 import { AppError } from "../../common/errors/AppError.js";
 import { createReference, grams, money, zero } from "../../common/money.js";
+import { lockRedemption } from "../../lib/rowLock.js";
 import { runInTransaction } from "../../lib/unitOfWork.js";
 import { auditRepository, notificationRepository } from "../../repositories/audit.repository.js";
 import { goldRepository } from "../../repositories/gold.repository.js";
@@ -132,7 +133,7 @@ export const redemptionService = {
     const quote = await getGoldPriceProvider().getCurrentPrice();
 
     const result = await runInTransaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM redemption_requests WHERE id = ${id} FOR UPDATE`;
+      await lockRedemption(id, tx);
       const request = await redemptionRepository.findById(id, tx);
 
       if (!request) {
@@ -277,7 +278,7 @@ export const redemptionService = {
 
   async reject(id: string, actorId: string, ipAddress: string | null, reviewNote: string) {
     const result = await runInTransaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM redemption_requests WHERE id = ${id} FOR UPDATE`;
+      await lockRedemption(id, tx);
       const request = await redemptionRepository.findById(id, tx);
 
       if (!request) {
